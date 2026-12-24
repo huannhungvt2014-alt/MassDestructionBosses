@@ -1,0 +1,155 @@
+name: Generate Detailed BOMD Models & Separate Packs
+on: [push]
+jobs:
+  build-detailed-packs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate Detailed Models and 4 Separate Packs
+        run: |
+          python3 - << 'EOF'
+          import os, json, zipfile, struct, zlib, random
+
+          os.makedirs("output/bbmodels", exist_ok=True)
+          os.makedirs("output/packs_by_boss", exist_ok=True)
+
+          # Ham tao anh PNG 32x32 co van nhieu pixel (noise texture) thay vi 1 mau tron
+          def make_textured_png(path, base_rgba, accent_rgba):
+              w, h = 32, 32
+              random.seed(sum(base_rgba))
+              rows = []
+              for y in range(h):
+                  row = bytearray([0])
+                  for x in range(w):
+                      if (x == 0 or y == 0 or x == w-1 or y == h-1) or random.random() < 0.25:
+                          c = accent_rgba
+                      else:
+                          delta = random.randint(-15, 15)
+                          c = tuple(max(0, min(255, base_rgba[i] + delta)) for i in range(3)) + (255,)
+                      row.extend(c)
+                  rows.append(bytes(row))
+              raw_data = b"".join(rows)
+              def chunk(tag, data):
+                  return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
+              ihdr = struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw_data)) + chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png)
+
+          # Dinh nghia 4 Boss voi nhieu khoi chi tiet (ngon tay, vuong mien, canh hoa, gai nhon)
+          boss_configs = {
+              "night_lich": {
+                  "base": (30, 140, 180, 255), "accent": (120, 240, 255, 255),
+                  "item": ("breeze_rod", 2002, "frost_staff"),
+                  "cubes": [
+                      {"name": "robe_bottom", "from": [-6, 2, -4], "to": [6, 14, 4]},
+                      {"name": "chest_ribs", "from": [-5, 14, -3], "to": [5, 26, 3]},
+                      {"name": "shoulder_l", "from": [5, 22, -4], "to": [10, 28, 4]},
+                      {"name": "shoulder_r", "from": [-10, 22, -4], "to": [-5, 28, 4]},
+                      {"name": "skull", "from": [-4, 27, -4], "to": [4, 35, 4]},
+                      {"name": "crown_ring", "from": [-5, 35, -5], "to": [5, 37, 5]},
+                      {"name": "crown_spike1", "from": [-5, 37, -5], "to": [-3, 41, -3]},
+                      {"name": "crown_spike2", "from": [3, 37, -5], "to": [5, 41, -3]},
+                      {"name": "staff_rod", "from": [-12, 6, -1], "to": [-10, 34, 1]},
+                      {"name": "staff_orb", "from": [-13, 34, -2], "to": [-9, 38, 2]}
+                  ]
+              },
+              "nether_gauntlet": {
+                  "base": (160, 45, 20, 255), "accent": (255, 180, 30, 255),
+                  "item": ("blaze_powder", 2003, "gauntlet_fist"),
+                  "cubes": [
+                      {"name": "wrist", "from": [-7, 2, -5], "to": [7, 10, 5]},
+                      {"name": "palm_core", "from": [-10, 10, -5], "to": [10, 26, 5]},
+                      {"name": "eye_socket", "from": [-5, 14, -6], "to": [5, 22, -5]},
+                      {"name": "thumb_base", "from": [10, 12, -3], "to": [15, 18, 3]},
+                      {"name": "thumb_tip", "from": [13, 18, -3], "to": [17, 24, 3]},
+                      {"name": "index_finger", "from": [6, 26, -3], "to": [10, 36, 3]},
+                      {"name": "middle_finger", "from": [1, 26, -3], "to": [5, 38, 3]},
+                      {"name": "ring_finger", "from": [-4, 26, -3], "to": [0, 36, 3]},
+                      {"name": "pinky_finger", "from": [-9, 26, -3], "to": [-5, 33, 3]}
+                  ]
+              },
+              "obsidilith": {
+                  "base": (45, 15, 75, 255), "accent": (190, 80, 255, 255),
+                  "item": ("netherite_chestplate", 2004, "obsidilith_armor"),
+                  "cubes": [
+                      {"name": "base_tier", "from": [-10, 0, -10], "to": [10, 14, 10]},
+                      {"name": "rune_ring1", "from": [-11, 14, -11], "to": [11, 17, 11]},
+                      {"name": "mid_tier", "from": [-8, 17, -8], "to": [8, 31, 8]},
+                      {"name": "rune_ring2", "from": [-9, 31, -9], "to": [9, 34, 9]},
+                      {"name": "top_tier", "from": [-9, 34, -9], "to": [9, 46, 9]},
+                      {"name": "crystal_crown", "from": [-4, 48, -4], "to": [4, 56, 4]},
+                      {"name": "spike_n", "from": [-2, 38, -12], "to": [2, 44, -9]},
+                      {"name": "spike_s", "from": [-2, 38, 9], "to":}
+                  ]
+              },
+              "void_blossom": {
+                  "base": (130, 30, 120, 255), "accent": (110, 255, 140, 255),
+                  "item": ("spore_blossom", 2005, "void_crown"),
+                  "cubes": [
+                      {"name": "root_base", "from": [-8, 0, -8], "to": [8, 6, 8]},
+                      {"name": "thick_stem", "from": [-4, 6, -4], "to": [4, 24, 4]},
+                      {"name": "flower_head", "from": [-7, 24, -7], "to": [7, 32, 7]},
+                      {"name": "stamen_core", "from": [-4, 32, -4], "to": [4, 36, 4]},
+                      {"name": "petal_north", "from": [-6, 27, -22], "to": [6, 30, -7]},
+                      {"name": "petal_south", "from": [-6, 27, 7], "to": [6, 30, 22]},
+                      {"name": "petal_east", "from": [7, 27, -6], "to": [22, 30, 6]},
+                      {"name": "petal_west", "from": [-22, 27, -6], "to": [-7, 30, 6]},
+                      {"name": "thorn_1", "from": [4, 12, -2], "to": [8, 15, 2]},
+                      {"name": "thorn_2", "from": [-8, 16, -2], "to": [-4, 19, 2]}
+                  ]
+              }
+          }
+
+          for boss_name, cfg in boss_configs.items():
+              # 1. Xuat file .bbmodel chi tiet cho BetterModel
+              tex_file = f"output/bbmodels/{boss_name}.png"
+              make_textured_png(tex_file, cfg["base"], cfg["accent"])
+              elements = []
+              for idx, c in enumerate(cfg["cubes"]):
+                  elements.append({
+                      "name": c["name"],
+                      "from": c["from"],
+                      "to": c["to"],
+                      "faces": {f: {"uv":, "texture": 0} for f in ["north","east","south","west","up","down"]},
+                      "uuid": f"11111111-1111-1111-1111-{idx+1:012d}"
+                  })
+              bbmodel = {
+                  "meta": {"format_version": "4.5", "model_format": "free", "box_uv": False},
+                  "name": boss_name,
+                  "resolution": {"width": 32, "height": 32},
+                  "elements": elements,
+                  "outliner": [e["uuid"] for e in elements],
+                  "textures": [{"name": f"{boss_name}.png", "id": "0", "mode": "bitmap", "visible": True}]
+              }
+              with open(f"output/bbmodels/{boss_name}.bbmodel", "w") as f:
+                  json.dump(bbmodel, f, indent=2)
+
+              # 2. Xuat Resource Pack RIENG BIET cho tung con Boss & Vat pham cua no
+              pack_dir = f"output/temp_{boss_name}"
+              os.makedirs(f"{pack_dir}/assets/minecraft/models/item", exist_ok=True)
+              os.makedirs(f"{pack_dir}/assets/bomd/textures/item", exist_ok=True)
+              with open(f"{pack_dir}/pack.mcmeta", "w") as f:
+                  json.dump({"pack": {"pack_format": 34, "description": f"Resource Pack - {boss_name}"}}, f, indent=2)
+
+              base_mat, cmd, item_name = cfg["item"]
+              make_textured_png(f"{pack_dir}/assets/bomd/textures/item/{item_name}.png", cfg["accent"], cfg["base"])
+              with open(f"{pack_dir}/assets/minecraft/models/item/{item_name}.json", "w") as f:
+                  json.dump({"parent": "minecraft:item/generated", "textures": {"layer0": f"bomd:item/{item_name}"}}, f)
+              with open(f"{pack_dir}/assets/minecraft/models/item/{base_mat}.json", "w") as f:
+                  json.dump({
+                      "parent": "minecraft:item/generated",
+                      "textures": {"layer0": f"minecraft:item/{base_mat}"},
+                      "overrides": [{"predicate": {"custom_model_data": cmd}, "model": f"minecraft:item/{item_name}"}]
+                  }, f, indent=2)
+
+              with zipfile.ZipFile(f"output/packs_by_boss/{boss_name}_ResourcePack.zip", "w") as zf:
+                  for root, _, files in os.walk(pack_dir):
+                      for file in files:
+                          fp = os.path.join(root, file)
+                          zf.write(fp, os.path.relpath(fp, pack_dir))
+          EOF
+      - name: Upload 4 Separate Boss Packs
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOMD-4-Separate-Boss-Packs
+          path: output/
