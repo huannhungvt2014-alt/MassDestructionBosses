@@ -1,19 +1,88 @@
-name: Build Plugin JAR
-on: [push]
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-      - name: Build with Maven
-        run: mvn -B package --file pom.xml
-      - name: Upload JAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: MassDestructionBosses-JAR
-          path: target/*.jar
+    // Ham phu tro tao hieu ung Skill 3D chuyen dong bang BetterModel
+    private void spawnSkillVFX(Location startLoc, String modelName, Vector velocity, int durationTicks, double damageOnHit) {
+        ArmorStand vfx = (ArmorStand) startLoc.getWorld().spawnEntity(startLoc, EntityType.ARMOR_STAND);
+        vfx.setInvisible(true);
+        vfx.setMarker(true);
+        vfx.setGravity(false);
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "bm limb " + vfx.getUniqueId() + " add " + modelName);
+
+        new BukkitRunnable() {
+            int ticks = 0;
+            @Override
+            public void run() {
+                if (ticks >= durationTicks || vfx.isDead()) {
+                    vfx.remove();
+                    cancel();
+                    return;
+                }
+                vfx.teleport(vfx.getLocation().add(velocity));
+                if (damageOnHit > 0) {
+                    for (Entity e : vfx.getNearbyEntities(2.2, 2.2, 2.2)) {
+                        if (e instanceof Player p) {
+                            p.damage(damageOnHit);
+                            p.getWorld().spawnParticle(Particle.EXPLOSION, p.getLocation(), 1);
+                            vfx.remove();
+                            cancel();
+                            return;
+                        }
+                    }
+                }
+                ticks += 2;
+            }
+        }.runTaskTimer(this, 0L, 2L);
+    }
+
+    private void castSkill(LivingEntity boss, List<Player> targets, double hpRatio) {
+        String type = boss.getPersistentDataContainer().get(bossKey, PersistentDataType.STRING);
+        if (type == null) return;
+        Location loc = boss.getLocation();
+        Player target = targets.get(0);
+
+        switch (type) {
+            case "lich" -> {
+                boss.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 40, 1));
+                loc.getWorld().spawnEntity(loc, EntityType.SKELETON);
+                // Thien thach linh hon 3D lao tu tren troi xuong dau nguoi choi
+                Location skyLoc = target.getLocation().clone().add(0, 12, 0);
+                spawnSkillVFX(skyLoc, "lich_comet", new Vector(0, -1.1, 0), 24, 10.0);
+                targets.forEach(p -> p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1)));
+            }
+            case "gauntlet" -> {
+                // Nam dam lua 3D lao thang ve phia nguoi choi
+                Vector dir = target.getLocation().add(0, 1, 0).toVector().subtract(loc.add(0, 1.5, 0).toVector()).normalize();
+                boss.setVelocity(dir.clone().multiply(1.1).setY(0.3));
+                spawnSkillVFX(loc.clone().add(0, 1.5, 0), "gauntlet_laser", dir.multiply(1.3), 30, 11.0);
+            }
+            case "obsidilith" -> {
+                if (hpRatio < 0.5 && !Boolean.TRUE.equals(shieldActive.get(boss.getUniqueId())) && random.nextInt(100) < 35) {
+                    shieldActive.put(boss.getUniqueId(), true);
+                    int[][] offsets = {{6, 0}, {-6, 0}, {0, 6}, {0, -6}};
+                    for (int[] off : offsets) {
+                        EnderCrystal crystal = (EnderCrystal) loc.getWorld().spawnEntity(loc.clone().add(off[0], 1, off[1]), EntityType.END_CRYSTAL);
+                        crystal.setShowingBottom(false);
+                    }
+                    targets.forEach(p -> p.sendMessage("§5❖ Obsidilith đã bật Khiên Bất Tử! Hãy đập vỡ 4 Trụ Pha Lê xung quanh!"));
+                } else {
+                    // Hien vong song dia chan tim 3D quanh Boss & hat tung nguoi choi
+                    spawnSkillVFX(loc.clone(), "obsidilith_wave", new Vector(0, 0.05, 0), 20, 0);
+                    for (Player p : targets) {
+                        if (p.getLocation().distance(loc) <= 14) {
+                            loc.getWorld().strikeLightningEffect(p.getLocation());
+                            p.damage(9.0);
+                            p.setVelocity(new Vector(0, 1.2, 0));
+                        }
+                    }
+                }
+            }
+            case "blossom" -> {
+                // Gai nhon hu khong 3D troi tu duoi dat len duoi chan nguoi choi
+                for (Player p : targets) {
+                    Location groundLoc = p.getLocation().clone().add(0, -1.5, 0);
+                    spawnSkillVFX(groundLoc, "void_spike", new Vector(0, 0.25, 0), 16, 8.0);
+                    p.addPotionEffect(new PotionEffect(PotionEffectType.POISON, 80, 1));
+                }
+                double maxHp = boss.getAttribute(Attribute.MAX_HEALTH).getValue();
+                boss.setHealth(Math.min(maxHp, boss.getHealth() + 20.0));
+            }
+        }
+    }
