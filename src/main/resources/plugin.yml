@@ -1,0 +1,11 @@
+name: MassDestructionBosses
+version: 1.0.0
+main: vn.nvnmc.MassDestructionBosses
+api-version: '1.21'
+commands:
+  spawnbomd:
+    description: Spawn a boss or get a boss item
+    permission: bomd.admin
+permissions:
+  bomd.admin:
+    default: op
